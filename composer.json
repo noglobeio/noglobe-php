@@ -1,0 +1,19 @@
+{
+    "name": "noglobe/client",
+    "description": "Client for the management API of noglobe, S3-compatible object storage for your own servers",
+    "type": "library",
+    "license": "Apache-2.0",
+    "keywords": ["noglobe", "s3", "object-storage", "self-hosted"],
+    "homepage": "https://noglobe.io",
+    "require": {
+        "php": ">=8.1",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "autoload": {
+        "psr-4": { "Noglobe\\": "src/" }
+    },
+    "scripts": {
+        "test": "php tests/test.php"
+    }
+}
