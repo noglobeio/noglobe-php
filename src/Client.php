@@ -5,221 +5,320 @@ declare(strict_types=1);
 namespace Noglobe;
 
 /**
- * Client for the management API of noglobe. For objects, use the AWS SDK for
- * PHP with the settings from {@see Client::s3Options()}.
+ * Files and links, for applications. There is nothing to open or close: each
+ * request is signed with the access key.
+ *
+ * A wrong argument is an \InvalidArgumentException, a refusal of the server a
+ * {@see NoglobeException}, and no connection another \RuntimeException.
  */
 final class Client
 {
-    use Calls;
+    private const DAY = 86_400;
+    private const TYPES = [
+        'pdf' => 'application/pdf',
+        'txt' => 'text/plain; charset=utf-8',
+        'csv' => 'text/csv; charset=utf-8',
+        'html' => 'text/html; charset=utf-8',
+        'json' => 'application/json',
+        'xml' => 'application/xml',
+        'zip' => 'application/zip',
+        'png' => 'image/png',
+        'jpg' => 'image/jpeg',
+        'jpeg' => 'image/jpeg',
+        'gif' => 'image/gif',
+        'webp' => 'image/webp',
+        'svg' => 'image/svg+xml',
+        'mp4' => 'video/mp4',
+        'mp3' => 'audio/mpeg',
+        'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ];
 
-    private readonly string $origin;
-    private readonly \CurlHandle $curl;
-    private string $cookie = '';
-    private string $csrf = '';
+    private readonly Connection $connection;
+    private readonly string $publicOrigin;
 
     /**
-     * @param string $address for example https://storage.example.com
-     * @param ?string $caFile a certificate authority of your own (PEM)
-     * @param int $timeout seconds without any data until a call fails; large
-     *     uploads and downloads may take longer in total
+     * @param string $endpoint such as https://files.example.com
+     * @param ?string $publicEndpoint the address in links, if people reach the server under another one
+     * @param ?string $caFile a PEM file with the certificate of a private authority
      */
-    public function __construct(string $address, private readonly ?string $caFile = null, private readonly int $timeout = 60)
-    {
-        $u = parse_url($address);
-        $scheme = strtolower($u['scheme'] ?? '');
-        if (!in_array($scheme, ['http', 'https'], true) || ($u['host'] ?? '') === '' || isset($u['user'])) {
-            throw new \InvalidArgumentException('the address must look like https://storage.example.com');
-        }
-        $this->origin = "$scheme://{$u['host']}" . (isset($u['port']) ? ":{$u['port']}" : '');
-        $this->curl = curl_init();
-    }
-
-    /** Sign in. An account with a second factor needs one of the last three. */
-    public function login(
-        string $user,
-        #[\SensitiveParameter] string $password,
-        #[\SensitiveParameter] ?string $totpSecret = null,
-        ?string $code = null,
-        #[\SensitiveParameter] ?string $recoveryCode = null,
-    ): array {
-        $s = $this->call('POST', '/auth/login', [], ['user' => $user, 'password' => $password]);
-        if ($s['status'] !== 'mfa_required') {
-            return $s;
-        }
-        if ($totpSecret !== null) {
-            $code = self::totp($totpSecret);
-        }
-        if ($code === null && $recoveryCode === null) {
-            throw new NoglobeException(401, 'MfaRequired', 'this account needs a second factor');
-        }
-        return $this->call('POST', '/auth/mfa', [], $code !== null ? ['code' => $code] : ['recovery_code' => $recoveryCode]);
-    }
-
-    /** End the session. */
-    public function logout(): void
-    {
-        $this->call('POST', '/auth/logout', [], []);
-        $this->cookie = $this->csrf = '';
-    }
-
-    /** Arguments for `new Aws\S3\S3Client(...)` with this access key. */
-    public function s3Options(#[\SensitiveParameter] array $key, string $region = 'us-east-1'): array
-    {
-        return [
-            'version' => 'latest',
-            'region' => $region,
-            'endpoint' => $this->origin,
-            'use_path_style_endpoint' => true,
-            'credentials' => ['key' => $key['access_key_id'], 'secret' => $key['secret_key']],
-        ];
-    }
-
-    /** The code of a TOTP secret in base32, now or at a Unix time. */
-    public static function totp(#[\SensitiveParameter] string $secret, ?int $at = null): string
-    {
-        $key = '';
-        $bits = $have = 0;
-        foreach (str_split(strtoupper(str_replace([' ', '-', '='], '', $secret))) as $c) {
-            $v = $c === '' ? false : strpos('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567', $c);
-            if ($v === false) {
-                throw new \InvalidArgumentException('the TOTP secret is not base32');
-            }
-            $bits = ($bits << 5 | $v) & 0xfff;
-            $have += 5;
-            if ($have >= 8) {
-                $have -= 8;
-                $key .= chr($bits >> $have & 0xff);
-            }
-        }
-        $h = hash_hmac('sha1', pack('J', intdiv($at ?? time(), 30)), $key, true);
-        $n = unpack('N', $h, ord($h[19]) & 15)[1] & 0x7fffffff;
-        return sprintf('%06d', $n % 1_000_000);
-    }
-
-    private function path(string $template, string ...$values): string
-    {
-        foreach ($values as $v) {
-            if ($v === '') {
-                throw new \InvalidArgumentException("empty name in $template");
-            }
-            $from = strpos($template, '{');
-            // Also escapes braces, so that a value is never taken for a place in the path.
-            $template = substr($template, 0, $from) . rawurlencode($v) . substr($template, strpos($template, '}') + 1);
-        }
-        return $template;
+    public function __construct(
+        string $endpoint,
+        string $accessKey,
+        #[\SensitiveParameter] string $secretKey,
+        string $region = 'us-east-1',
+        ?string $publicEndpoint = null,
+        ?string $caFile = null,
+    ) {
+        $this->connection = new Connection($endpoint, $accessKey, $secretKey, $region, $caFile);
+        $this->publicOrigin = $publicEndpoint === null
+            ? $this->connection->origin
+            : Connection::origin($publicEndpoint, 'publicEndpoint');
     }
 
     /**
-     * What is null in $query and $body is left out.
+     * Stores a string or a stream.
      *
-     * @param ?array $body null for none; an empty one is sent as {}
-     * @param string|resource|null $data
-     * @param bool $raw return the answer as a stream instead of decoding it
+     * @param string|resource $data a stream that can seek is sent from its beginning
+     * @param ?string $contentType without it, the ending of the key decides
+     * @param array<string, string> $metadata
+     * @param int|\DateInterval|null $expiresIn seconds to keep the file, 60 to 3650 days; then the server deletes it
+     * @param bool $overwrite false: fail with the code PreconditionFailed if the key exists
+     * @param ?int $size needed for a stream that cannot seek: its length in bytes
      */
-    private function call(string $method, string $path, array $query = [], ?array $body = null, mixed $data = null, bool $raw = false): mixed
-    {
-        $query = array_filter($query, static fn ($v) => $v !== null);
-        $query = array_map(static fn ($v) => is_bool($v) ? ($v ? 'true' : 'false') : (string) $v, $query);
-        $url = "$this->origin/_noglobe/v1$path" . ($query ? '?' . http_build_query($query, '', '&', PHP_QUERY_RFC3986) : '');
-
-        // An upload must not wait for "100 Continue".
-        $headers = ["Origin: $this->origin", 'Expect:'];
-        if ($this->cookie !== '') {
-            $headers[] = "Cookie: $this->cookie";
+    public function upload(
+        string $bucket,
+        string $key,
+        mixed $data,
+        ?string $contentType = null,
+        array $metadata = [],
+        int|\DateInterval|null $expiresIn = null,
+        bool $overwrite = true,
+        ?int $size = null,
+    ): UploadResult {
+        $path = self::path($bucket, $key);
+        $headers = ['content-type' => $contentType ?? self::typeOf($key)];
+        if (!preg_match('/\A[!-~]([ -~]*[!-~])?\z/', $headers['content-type'])) {
+            throw new \InvalidArgumentException('contentType is not plain ASCII text');
         }
-        if ($this->csrf !== '' && $method !== 'GET') {
-            $headers[] = "X-CSRF-Token: $this->csrf";
+        foreach ($metadata as $name => $value) {
+            if (!preg_match('/\A[A-Za-z0-9-]+\z/', (string) $name)) {
+                throw new \InvalidArgumentException("metadata: \"$name\" is not a name of letters, digits and -");
+            }
+            if (!is_string($value) || !preg_match('/\A([!-~]([ -~]*[!-~])?)?\z/', $value)) {
+                throw new \InvalidArgumentException("metadata: the value of \"$name\" is not plain ASCII text");
+            }
+            $headers['x-amz-meta-' . strtolower((string) $name)] = $value;
         }
-        // Up to 2 MiB in memory, more in a temporary file.
-        $answer = fopen('php://temp', 'w+b');
-        $cookie = null;
-        $options = [
-            CURLOPT_URL => $url,
-            CURLOPT_CUSTOMREQUEST => $method,
-            CURLOPT_FILE => $answer,
-            CURLOPT_HEADERFUNCTION => static function ($_, string $line) use (&$cookie): int {
-                if (stripos($line, 'set-cookie:') === 0) {
-                    $cookie = trim(explode(';', substr($line, 11), 2)[0]);
-                }
-                return strlen($line);
-            },
-            // The API never redirects; following one could give away the session.
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CONNECTTIMEOUT => min(10, $this->timeout),
-            CURLOPT_LOW_SPEED_LIMIT => 1,
-            CURLOPT_LOW_SPEED_TIME => $this->timeout,
-        ];
-        if ($this->caFile !== null) {
-            $options[CURLOPT_CAINFO] = $this->caFile;
+        if ($expiresIn !== null) {
+            $headers['x-noglobe-expires-in'] = (string) self::seconds($expiresIn, 60, 3650 * self::DAY);
         }
-        if ($body !== null) {
-            $given = (object) array_filter($body, static fn ($v) => $v !== null);
-            $options[CURLOPT_POSTFIELDS] = json_encode($given, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRESERVE_ZERO_FRACTION);
-            $headers[] = 'Content-Type: application/json';
-        } elseif (is_string($data)) {
-            $options[CURLOPT_POSTFIELDS] = $data;
-            $headers[] = 'Content-Type: application/octet-stream';
-        } elseif ($data !== null) {
-            $options += [
-                CURLOPT_UPLOAD => true,
-                CURLOPT_INFILE => $data,
-                CURLOPT_INFILESIZE => self::remaining($data),
-                // curl cannot start again with a stream if an old connection turns out to be closed.
-                CURLOPT_FRESH_CONNECT => true,
-            ];
-            $headers[] = 'Content-Type: application/octet-stream';
+        if (!$overwrite) {
+            $headers['if-none-match'] = '*';
         }
-        $options[CURLOPT_HTTPHEADER] = $headers;
-
-        curl_reset($this->curl); // keeps the connection
-        curl_setopt_array($this->curl, $options);
-        $sent = curl_exec($this->curl);
-        $status = (int) curl_getinfo($this->curl, CURLINFO_RESPONSE_CODE);
-        $error = curl_error($this->curl);
-        curl_reset($this->curl); // lets go of the streams
-        if ($sent === false) {
-            throw new NoglobeException(0, 'ConnectionFailed', $error);
-        }
-        if ($cookie !== null) {
-            $this->cookie = $cookie;
-        }
-        rewind($answer);
-        if ($status < 200 || $status > 299) {
-            $text = stream_get_contents($answer, 1 << 16);
-            $e = json_decode($text, true);
-            throw new NoglobeException(
-                $status,
-                is_string($e['error'] ?? null) ? $e['error'] : 'Unknown',
-                is_string($e['message'] ?? null) ? $e['message'] : substr($text, 0, 200),
-            );
-        }
-        if ($raw) {
-            return $answer;
-        }
-        $text = stream_get_contents($answer);
-        if ($text === '') {
-            return [];
-        }
-        $result = json_decode($text, true);
-        if (!is_array($result)) {
-            throw new NoglobeException($status, 'Unknown', 'the answer is not JSON');
-        }
-        if (is_string($result['csrf_token'] ?? null)) {
-            $this->csrf = $result['csrf_token'];
-        }
-        return $result;
+        $body = Body::of($data, $size);
+        $answer = $this->connection->send('PUT', $path, headers: $headers, body: $body, repeat: $overwrite);
+        return new UploadResult(
+            $answer->headers['etag'] ?? '',
+            $answer->headers['x-amz-version-id'] ?? null,
+            self::time($answer->headers['x-noglobe-expires-at'] ?? null),
+        );
     }
 
-    private static function remaining(mixed $data): int
+    /**
+     * Stores a file from the disk; the arguments are those of {@see upload()}.
+     *
+     * @param array<string, string> $metadata
+     */
+    public function uploadFile(
+        string $bucket,
+        string $key,
+        string $path,
+        ?string $contentType = null,
+        array $metadata = [],
+        int|\DateInterval|null $expiresIn = null,
+        bool $overwrite = true,
+    ): UploadResult {
+        $file = is_file($path) ? @fopen($path, 'rb') : false;
+        if ($file === false) {
+            throw new \RuntimeException("cannot read the file $path");
+        }
+        try {
+            return $this->upload($bucket, $key, $file, $contentType, $metadata, $expiresIn, $overwrite, fstat($file)['size']);
+        } finally {
+            fclose($file);
+        }
+    }
+
+    /**
+     * The content. It has arrived completely when this returns; more than 2 MiB
+     * are in a temporary file and not in memory.
+     *
+     * @return resource a stream at its beginning
+     */
+    public function download(string $bucket, string $key): mixed
     {
-        if (!is_resource($data)) {
-            throw new \InvalidArgumentException('the data must be a string or a stream');
+        $stream = fopen('php://temp', 'w+b');
+        $this->connection->send('GET', self::path($bucket, $key), into: $stream);
+        rewind($stream);
+        return $stream;
+    }
+
+    /** Writes a file, which appears only when it is complete. */
+    public function downloadFile(string $bucket, string $key, string $path): void
+    {
+        $from = self::path($bucket, $key);
+        $part = "$path." . bin2hex(random_bytes(8)) . '.part';
+        $file = @fopen($part, 'xb');
+        if ($file === false) {
+            throw new \RuntimeException("cannot write the file $part");
         }
-        $size = fstat($data)['size'] ?? null;
-        if (!stream_get_meta_data($data)['seekable'] || $size === null) {
-            throw new \InvalidArgumentException('the server needs to know the length; use a string or an open file');
+        $done = false;
+        try {
+            $this->connection->send('GET', $from, into: $file);
+            $done = fsync($file) && fclose($file) && @rename($part, $path);
+        } finally {
+            if (!$done) {
+                is_resource($file) && fclose($file);
+                @unlink($part);
+            }
         }
-        return $size - ftell($data);
+        if (!$done) {
+            throw new \RuntimeException("cannot write the file $path");
+        }
+    }
+
+    public function getInfo(string $bucket, string $key): ObjectInfo
+    {
+        $headers = $this->connection->send('HEAD', self::path($bucket, $key))->headers;
+        $metadata = [];
+        foreach ($headers as $name => $value) {
+            if (str_starts_with($name, 'x-amz-meta-')) {
+                $metadata[substr($name, 11)] = $value;
+            }
+        }
+        return new ObjectInfo(
+            (int) ($headers['content-length'] ?? 0),
+            $headers['content-type'] ?? null,
+            $headers['etag'] ?? '',
+            new \DateTimeImmutable($headers['last-modified'] ?? '@0'),
+            $headers['x-amz-version-id'] ?? null,
+            self::time($headers['x-noglobe-expires-at'] ?? null),
+            $metadata,
+        );
+    }
+
+    /** Every failure except 404 is an exception, not false. */
+    public function exists(string $bucket, string $key): bool
+    {
+        try {
+            $this->connection->send('HEAD', self::path($bucket, $key));
+            return true;
+        } catch (NoglobeException $e) {
+            return $e->status === 404 ? false : throw $e;
+        }
+    }
+
+    /** Also succeeds if there is no such file. */
+    public function delete(string $bucket, string $key): void
+    {
+        $this->connection->send('DELETE', self::path($bucket, $key));
+    }
+
+    /**
+     * Every file whose key begins with the prefix, loaded page by page.
+     *
+     * @return \Generator<int, ObjectEntry>
+     */
+    public function list(string $bucket, string $prefix = ''): \Generator
+    {
+        return $this->entries(self::bucketPath($bucket), $prefix);
+    }
+
+    /**
+     * A link that opens this file for anybody who has it, without an account.
+     *
+     * @param int|\DateInterval $expiresIn how long it works, in seconds: 1 second to 366 days
+     * @param ?string $downloadAs browsers save the file under this name instead of showing it
+     * @param ?\DateTimeInterface $now when the link begins, if not now
+     */
+    public function createLink(
+        string $bucket,
+        string $key,
+        int|\DateInterval $expiresIn,
+        ?string $downloadAs = null,
+        ?\DateTimeInterface $now = null,
+    ): string {
+        $query = [];
+        if ($downloadAs !== null) {
+            $plain = preg_replace('/[^A-Za-z0-9 ._-]/u', '_', $downloadAs)
+                ?? throw new \InvalidArgumentException('downloadAs is not UTF-8');
+            $query['response-content-disposition'] =
+                "attachment; filename=\"$plain\"; filename*=UTF-8''" . rawurlencode($downloadAs);
+        }
+        $seconds = self::seconds($expiresIn, 1, 366 * self::DAY);
+        $path = self::path($bucket, $key);
+        return $this->connection->link($this->publicOrigin, 'GET', $path, $seconds, $query, $now ?? new \DateTimeImmutable());
+    }
+
+    /**
+     * A link that takes one PUT with the content.
+     *
+     * @param int|\DateInterval $expiresIn how long it works, in seconds: 1 second to 7 days
+     */
+    public function createUploadLink(string $bucket, string $key, int|\DateInterval $expiresIn): string
+    {
+        $seconds = self::seconds($expiresIn, 1, 7 * self::DAY);
+        $path = self::path($bucket, $key);
+        return $this->connection->link($this->publicOrigin, 'PUT', $path, $seconds, [], new \DateTimeImmutable());
+    }
+
+    /** @return \Generator<int, ObjectEntry> */
+    private function entries(string $path, string $prefix): \Generator
+    {
+        $query = ['encoding-type' => 'url', 'list-type' => 2, 'max-keys' => 1000, 'prefix' => $prefix];
+        do {
+            $xml = $this->connection->send('GET', $path, $query)->body;
+            foreach (Xml::all($xml, 'Contents') as $entry) {
+                yield new ObjectEntry(
+                    urldecode((string) Xml::text($entry, 'Key')),
+                    (int) Xml::text($entry, 'Size'),
+                    (string) Xml::text($entry, 'ETag'),
+                    new \DateTimeImmutable((string) Xml::text($entry, 'LastModified')),
+                );
+            }
+            $more = Xml::text($xml, 'IsTruncated') === 'true';
+            $query['continuation-token'] = Xml::text($xml, 'NextContinuationToken');
+            if ($more && (string) $query['continuation-token'] === '') {
+                throw new \RuntimeException('the list is cut off: the server gave no token for the rest');
+            }
+        } while ($more);
+    }
+
+    private static function bucketPath(string $bucket): string
+    {
+        if (!preg_match('/\A[a-z0-9][a-z0-9.-]+\z/', $bucket)) {
+            throw new \InvalidArgumentException('this is not a bucket name');
+        }
+        return "/$bucket";
+    }
+
+    private static function path(string $bucket, string $key): string
+    {
+        $parts = explode('/', $key);
+        if ($key === '') {
+            throw new \InvalidArgumentException('the key is empty');
+        }
+        if (!preg_match('//u', $key)) {
+            throw new \InvalidArgumentException('the key is not UTF-8');
+        }
+        if (in_array('.', $parts, true) || in_array('..', $parts, true)) {
+            throw new \InvalidArgumentException('a key cannot have "." or ".." between slashes');
+        }
+        return self::bucketPath($bucket) . '/' . implode('/', array_map(rawurlencode(...), $parts));
+    }
+
+    private static function typeOf(string $key): string
+    {
+        $ending = preg_match('/\.([A-Za-z0-9]+)\z/', $key, $m) ? strtolower($m[1]) : '';
+        return self::TYPES[$ending] ?? 'application/octet-stream';
+    }
+
+    private static function seconds(int|\DateInterval $time, int $least, int $most): int
+    {
+        if ($time instanceof \DateInterval) {
+            // Months have no fixed length: count from today, in UTC.
+            $now = new \DateTimeImmutable('@' . time());
+            $time = $now->add($time)->getTimestamp() - $now->getTimestamp();
+        }
+        if ($time < $least || $time > $most) {
+            throw new \InvalidArgumentException("expiresIn must be $least to $most seconds");
+        }
+        return $time;
+    }
+
+    private static function time(?string $unix): ?\DateTimeImmutable
+    {
+        return $unix === null || (int) $unix === 0 ? null : new \DateTimeImmutable('@' . (int) $unix);
     }
 }
