@@ -7,12 +7,10 @@ can do.
 
 ## Install
 
-PHP 8.1 or newer with the extensions curl and json. No other dependencies. The library is
-not on Packagist yet, so name this repository in your `composer.json`:
+PHP 8.1 or newer with the extensions curl and json. No other dependencies.
 
 ```sh
-composer config repositories.noglobe vcs https://github.com/noglobeio/noglobe-php
-composer require noglobe/client:dev-main
+composer require noglobe/client
 ```
 
 ## Example
@@ -64,6 +62,6 @@ still change until noglobe 1.0.
 
 ## Licence
 
-[Apache-2.0](LICENSE). The code is written in the
+[Apache-2.0](https://github.com/noglobeio/noglobe-php/blob/main/LICENSE). The code is written in the
 [noglobe repository](https://github.com/noglobeio/noglobe/tree/main/clients); please open
 issues and pull requests there.
