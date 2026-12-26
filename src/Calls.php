@@ -6,49 +6,9 @@ declare(strict_types=1);
 
 namespace Noglobe;
 
-/** The calls of the API; see {@see Client}. */
+/** The calls of the API; see {@see Admin}. */
 trait Calls
 {
-    /**
-     * Begin two-factor enrollment.
-     */
-    public function startMfaEnrollment(?string $currentPassword = null): array
-    {
-        return $this->call('POST', $this->path('/auth/mfa/enroll/start'), [], ['current_password' => $currentPassword]);
-    }
-
-    /**
-     * Confirm two-factor enrollment.
-     */
-    public function finishMfaEnrollment(string $enrollmentToken, string $code): array
-    {
-        return $this->call('POST', $this->path('/auth/mfa/enroll/finish'), [], ['enrollment_token' => $enrollmentToken, 'code' => $code]);
-    }
-
-    /**
-     * Who is signed in, and what they may administer.
-     */
-    public function getSession(): array
-    {
-        return $this->call('GET', $this->path('/auth/session'), []);
-    }
-
-    /**
-     * Change your password.
-     */
-    public function changePassword(string $currentPassword, string $newPassword): void
-    {
-        $this->call('POST', $this->path('/auth/password'), [], ['current_password' => $currentPassword, 'new_password' => $newPassword]);
-    }
-
-    /**
-     * Providers offered on the sign-in page.
-     */
-    public function listSignInProviders(): array
-    {
-        return $this->call('GET', $this->path('/auth/providers'), []);
-    }
-
     /**
      * List buckets.
      */
@@ -92,7 +52,7 @@ trait Calls
     /**
      * Replace the bucket policy.
      */
-    public function putBucketPolicy(string $bucket, string $document): void
+    public function setBucketPolicy(string $bucket, string $document): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/policy', $bucket), [], ['document' => $document]);
     }
@@ -140,7 +100,7 @@ trait Calls
     /**
      * Replace the lifecycle rules; an empty list removes them.
      */
-    public function putBucketLifecycle(string $bucket, array $rules): void
+    public function setBucketLifecycle(string $bucket, array $rules): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/lifecycle', $bucket), [], ['rules' => $rules]);
     }
@@ -148,7 +108,7 @@ trait Calls
     /**
      * Replace the tags of a bucket.
      */
-    public function putBucketTags(string $bucket, array $tags): void
+    public function setBucketTags(string $bucket, array $tags): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/tags', $bucket), [], ['tags' => (object) $tags]);
     }
@@ -156,7 +116,7 @@ trait Calls
     /**
      * Replace the rules for web pages of other origins; an empty list removes them.
      */
-    public function putBucketCors(string $bucket, array $rules): void
+    public function setBucketCors(string $bucket, array $rules): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/cors', $bucket), [], ['rules' => $rules]);
     }
@@ -172,7 +132,7 @@ trait Calls
     /**
      * Replace the notification rules; the field queue is ignored.
      */
-    public function putBucketNotifications(string $bucket, array $rules): void
+    public function setBucketNotifications(string $bucket, array $rules): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/notifications', $bucket), [], ['rules' => $rules]);
     }
@@ -188,7 +148,7 @@ trait Calls
     /**
      * Replace the replication rules; the field queue is ignored.
      */
-    public function putBucketReplication(string $bucket, array $rules): void
+    public function setBucketReplication(string $bucket, array $rules): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/replication', $bucket), [], ['rules' => $rules]);
     }
@@ -212,7 +172,7 @@ trait Calls
     /**
      * Add a web hook or an S3 server.
      */
-    public function createTarget(string $name, string $kind, string $url, ?string $region = null, ?string $accessKey = null, ?string $secret = null, ?string $ca = null): void
+    public function createTarget(string $name, string $kind, string $url, ?string $region = null, ?string $accessKey = null, #[\SensitiveParameter] ?string $secret = null, ?string $ca = null): void
     {
         $this->call('POST', $this->path('/admin/targets'), [], ['name' => $name, 'kind' => $kind, 'url' => $url, 'region' => $region, 'access_key' => $accessKey, 'secret' => $secret, 'ca' => $ca]);
     }
@@ -220,7 +180,7 @@ trait Calls
     /**
      * Change a target.
      */
-    public function putTarget(string $target, string $kind, string $url, ?string $region = null, ?string $accessKey = null, ?string $secret = null, ?string $ca = null): void
+    public function updateTarget(string $target, string $kind, string $url, ?string $region = null, ?string $accessKey = null, #[\SensitiveParameter] ?string $secret = null, ?string $ca = null): void
     {
         $this->call('PUT', $this->path('/admin/targets/{name}', $target), [], ['kind' => $kind, 'url' => $url, 'region' => $region, 'access_key' => $accessKey, 'secret' => $secret, 'ca' => $ca]);
     }
@@ -244,7 +204,7 @@ trait Calls
     /**
      * Replace the tags of an object.
      */
-    public function putObjectTags(string $bucket, string $key, array $tags): void
+    public function setObjectTags(string $bucket, string $key, array $tags): void
     {
         $this->call('PUT', $this->path('/buckets/{bucket}/object/tags', $bucket), ['key' => $key], ['tags' => (object) $tags]);
     }
@@ -276,17 +236,9 @@ trait Calls
     /**
      * Bring a deleted object back.
      */
-    public function undeleteObject(string $bucket, string $key, string $id): void
+    public function restoreDeletedObject(string $bucket, string $key, string $id): void
     {
         $this->call('POST', $this->path('/buckets/{bucket}/undelete', $bucket), [], ['key' => $key, 'id' => $id]);
-    }
-
-    /**
-     * List one folder level.
-     */
-    public function listObjects(string $bucket, ?string $prefix = null, ?string $after = null): array
-    {
-        return $this->call('GET', $this->path('/buckets/{bucket}/objects', $bucket), ['prefix' => $prefix, 'after' => $after]);
     }
 
     /**
@@ -300,7 +252,7 @@ trait Calls
     /**
      * Make an object, a folder or the bucket public or private.
      */
-    public function setPublic(string $bucket, string $path, bool $public): array
+    public function setPublicAccess(string $bucket, string $path, bool $public): array
     {
         return $this->call('PUT', $this->path('/buckets/{bucket}/sharing/public', $bucket), [], ['path' => $path, 'public' => $public]);
     }
@@ -308,7 +260,7 @@ trait Calls
     /**
      * Create a link to an object.
      */
-    public function createLink(string $bucket, string $key, int $seconds, bool $download): array
+    public function createShareLink(string $bucket, string $key, int $seconds, bool $download): array
     {
         return $this->call('POST', $this->path('/buckets/{bucket}/sharing/links', $bucket), [], ['key' => $key, 'seconds' => $seconds, 'download' => $download]);
     }
@@ -316,61 +268,25 @@ trait Calls
     /**
      * End a link.
      */
-    public function endLink(string $bucket, string $id): void
+    public function deleteShareLink(string $bucket, string $id): void
     {
         $this->call('DELETE', $this->path('/buckets/{bucket}/sharing/links', $bucket), ['id' => $id]);
     }
 
     /**
-     * Details of an object.
+     * Delete up to 1000 keys, or a folder: repeat it while more is true.
      */
-    public function getObjectDetails(string $bucket, string $key): array
+    public function deleteObjects(string $bucket, ?array $keys = null, ?string $prefix = null): array
     {
-        return $this->call('GET', $this->path('/buckets/{bucket}/object', $bucket), ['key' => $key]);
-    }
-
-    /**
-     * Upload an object (the body is its content).
-     *
-     * @param string|resource $data
-     */
-    public function putObject(string $bucket, $data, string $key, ?bool $overwrite = null): array
-    {
-        return $this->call('PUT', $this->path('/buckets/{bucket}/object', $bucket), ['key' => $key, 'overwrite' => $overwrite], null, $data);
-    }
-
-    /**
-     * Download an object.
-     *
-     * @return resource a stream; close it with fclose()
-     */
-    public function getObject(string $bucket, string $key, ?string $version = null)
-    {
-        return $this->call('GET', $this->path('/buckets/{bucket}/download', $bucket), ['key' => $key, 'version' => $version], null, null, true);
-    }
-
-    /**
-     * Delete keys or a whole prefix, up to 500 objects per call.
-     */
-    public function deleteObjects(string $bucket, ?array $keys = null, ?string $prefix = null): void
-    {
-        $this->call('POST', $this->path('/buckets/{bucket}/delete', $bucket), [], ['keys' => $keys, 'prefix' => $prefix]);
+        return $this->call('POST', $this->path('/buckets/{bucket}/delete', $bucket), [], ['keys' => $keys, 'prefix' => $prefix]);
     }
 
     /**
      * Unfinished multipart uploads.
      */
-    public function listUploads(string $bucket): array
+    public function listUnfinishedUploads(string $bucket): array
     {
         return $this->call('GET', $this->path('/buckets/{bucket}/uploads', $bucket), []);
-    }
-
-    /**
-     * Begin to upload a large object in parts.
-     */
-    public function beginUpload(string $bucket, string $key, ?string $contentType = null, ?bool $overwrite = null): array
-    {
-        return $this->call('POST', $this->path('/buckets/{bucket}/uploads', $bucket), [], ['key' => $key, 'content_type' => $contentType, 'overwrite' => $overwrite]);
     }
 
     /**
@@ -379,24 +295,6 @@ trait Calls
     public function abortUpload(string $bucket, string $key, string $id): void
     {
         $this->call('DELETE', $this->path('/buckets/{bucket}/uploads', $bucket), ['key' => $key, 'id' => $id]);
-    }
-
-    /**
-     * Upload one part (the body is its content): 5 MiB to 5 GiB, the last may be smaller.
-     *
-     * @param string|resource $data
-     */
-    public function uploadPart(string $bucket, $data, string $key, string $id, int $part): array
-    {
-        return $this->call('PUT', $this->path('/buckets/{bucket}/uploads/part', $bucket), ['key' => $key, 'id' => $id, 'part' => $part], null, $data);
-    }
-
-    /**
-     * Make an object of the parts.
-     */
-    public function completeUpload(string $bucket, string $key, string $id, array $parts, ?bool $overwrite = null): array
-    {
-        return $this->call('POST', $this->path('/buckets/{bucket}/uploads/complete', $bucket), [], ['key' => $key, 'id' => $id, 'parts' => $parts, 'overwrite' => $overwrite]);
     }
 
     /**
@@ -410,7 +308,7 @@ trait Calls
     /**
      * Create a user.
      */
-    public function createUser(string $name, ?string $password = null, ?array $policies = null, ?array $groups = null): void
+    public function createUser(string $name, #[\SensitiveParameter] ?string $password = null, ?array $policies = null, ?array $groups = null): void
     {
         $this->call('POST', $this->path('/iam/users'), [], ['name' => $name, 'password' => $password, 'policies' => $policies, 'groups' => $groups]);
     }
@@ -442,7 +340,7 @@ trait Calls
     /**
      * Set a user's password.
      */
-    public function setUserPassword(string $user, string $password): void
+    public function setUserPassword(string $user, #[\SensitiveParameter] string $password): void
     {
         $this->call('POST', $this->path('/iam/users/{name}/password', $user), [], ['password' => $password]);
     }
@@ -482,7 +380,7 @@ trait Calls
     /**
      * End a session.
      */
-    public function endSession(string $sessionId): void
+    public function deleteSession(string $sessionId): void
     {
         $this->call('DELETE', $this->path('/iam/sessions/{id}', $sessionId), []);
     }
@@ -490,7 +388,7 @@ trait Calls
     /**
      * List a user's access keys.
      */
-    public function listUserKeys(string $user): array
+    public function listUserAccessKeys(string $user): array
     {
         return $this->call('GET', $this->path('/iam/users/{name}/keys', $user), []);
     }
@@ -498,7 +396,7 @@ trait Calls
     /**
      * Create an access key or service account.
      */
-    public function createKey(string $user, ?string $description = null, ?int $expiresInDays = null, ?string $policy = null): array
+    public function createAccessKey(string $user, ?string $description = null, ?int $expiresInDays = null, ?string $policy = null): array
     {
         return $this->call('POST', $this->path('/iam/users/{name}/keys', $user), [], ['description' => $description, 'expires_in_days' => $expiresInDays, 'policy' => $policy]);
     }
@@ -506,7 +404,7 @@ trait Calls
     /**
      * Enable or disable a key.
      */
-    public function setKeyStatus(string $keyId, string $status): void
+    public function setAccessKeyStatus(string $keyId, string $status): void
     {
         $this->call('POST', $this->path('/iam/keys/{id}/status', $keyId), [], ['status' => $status]);
     }
@@ -514,7 +412,7 @@ trait Calls
     /**
      * Delete a key.
      */
-    public function deleteKey(string $keyId): void
+    public function deleteAccessKey(string $keyId): void
     {
         $this->call('DELETE', $this->path('/iam/keys/{id}', $keyId), []);
     }
@@ -594,7 +492,7 @@ trait Calls
     /**
      * Create or change a policy.
      */
-    public function putPolicy(string $name, string $document): void
+    public function setPolicy(string $name, string $document): void
     {
         $this->call('POST', $this->path('/iam/policies'), [], ['name' => $name, 'document' => $document]);
     }
@@ -618,7 +516,7 @@ trait Calls
     /**
      * Check a document without saving.
      */
-    public function checkPolicy(string $document): array
+    public function validatePolicy(string $document): array
     {
         return $this->call('POST', $this->path('/iam/policy-check'), [], ['document' => $document]);
     }
@@ -634,7 +532,7 @@ trait Calls
     /**
      * Would this request be allowed?.
      */
-    public function simulate(string $user, string $action, string $resource, ?array $context = null): array
+    public function simulatePolicy(string $user, string $action, string $resource, ?array $context = null): array
     {
         return $this->call('POST', $this->path('/iam/simulate'), [], ['user' => $user, 'action' => $action, 'resource' => $resource, 'context' => $context === null ? null : (object) $context]);
     }
@@ -650,7 +548,7 @@ trait Calls
     /**
      * Add a provider.
      */
-    public function createIdentityProvider(string $displayName, bool $enabled, string $issuer, string $clientId, array $scopes, string $usernameClaim, bool $createUsers, ?string $id = null, ?string $clientSecret = null, ?string $groupsClaim = null, ?array $groupMappings = null, ?array $defaultGroups = null, ?bool $removeClientSecret = null): void
+    public function createIdentityProvider(string $displayName, bool $enabled, string $issuer, string $clientId, array $scopes, string $usernameClaim, bool $createUsers, ?string $id = null, #[\SensitiveParameter] ?string $clientSecret = null, ?string $groupsClaim = null, ?array $groupMappings = null, ?array $defaultGroups = null, ?bool $removeClientSecret = null): void
     {
         $this->call('POST', $this->path('/iam/identity-providers'), [], ['display_name' => $displayName, 'enabled' => $enabled, 'issuer' => $issuer, 'client_id' => $clientId, 'scopes' => $scopes, 'username_claim' => $usernameClaim, 'create_users' => $createUsers, 'id' => $id, 'client_secret' => $clientSecret, 'groups_claim' => $groupsClaim, 'group_mappings' => $groupMappings === null ? null : (object) $groupMappings, 'default_groups' => $defaultGroups, 'remove_client_secret' => $removeClientSecret]);
     }
@@ -666,7 +564,7 @@ trait Calls
     /**
      * Change a provider.
      */
-    public function putIdentityProvider(string $provider, string $displayName, bool $enabled, string $issuer, string $clientId, array $scopes, string $usernameClaim, bool $createUsers, ?string $id = null, ?string $clientSecret = null, ?string $groupsClaim = null, ?array $groupMappings = null, ?array $defaultGroups = null, ?bool $removeClientSecret = null): void
+    public function updateIdentityProvider(string $provider, string $displayName, bool $enabled, string $issuer, string $clientId, array $scopes, string $usernameClaim, bool $createUsers, ?string $id = null, #[\SensitiveParameter] ?string $clientSecret = null, ?string $groupsClaim = null, ?array $groupMappings = null, ?array $defaultGroups = null, ?bool $removeClientSecret = null): void
     {
         $this->call('PUT', $this->path('/iam/identity-providers/{id}', $provider), [], ['display_name' => $displayName, 'enabled' => $enabled, 'issuer' => $issuer, 'client_id' => $clientId, 'scopes' => $scopes, 'username_claim' => $usernameClaim, 'create_users' => $createUsers, 'id' => $id, 'client_secret' => $clientSecret, 'groups_claim' => $groupsClaim, 'group_mappings' => $groupMappings === null ? null : (object) $groupMappings, 'default_groups' => $defaultGroups, 'remove_client_secret' => $removeClientSecret]);
     }
@@ -698,7 +596,7 @@ trait Calls
     /**
      * Every access key.
      */
-    public function listAllKeys(): array
+    public function listAccessKeys(): array
     {
         return $this->call('GET', $this->path('/security/keys'), []);
     }
@@ -706,7 +604,7 @@ trait Calls
     /**
      * Every open session.
      */
-    public function listAllSessions(): array
+    public function listSessions(): array
     {
         return $this->call('GET', $this->path('/security/sessions'), []);
     }
@@ -746,7 +644,7 @@ trait Calls
     /**
      * Check all stored data now.
      */
-    public function checkDisks(): void
+    public function startDiskCheck(): void
     {
         $this->call('POST', $this->path('/cluster/scrub'), []);
     }
@@ -754,7 +652,7 @@ trait Calls
     /**
      * Start or stop moving data to disks and nodes that were added.
      */
-    public function rebalance(bool $running): void
+    public function setRebalancing(bool $running): void
     {
         $this->call('POST', $this->path('/cluster/rebalance'), [], ['running' => $running]);
     }
