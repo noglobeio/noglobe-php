@@ -1,0 +1,5 @@
+# Not in the archive that Composer downloads.
+/.gitattributes export-ignore
+/.gitignore export-ignore
+/docs export-ignore
+/tests export-ignore

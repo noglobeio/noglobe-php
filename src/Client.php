@@ -242,7 +242,8 @@ final class Client
     }
 
     /**
-     * A link that takes one PUT with the content.
+     * A link that takes the content with a PUT. Until it ends it can be used
+     * again, and then replaces the file.
      *
      * @param int|\DateInterval $expiresIn how long it works, in seconds: 1 second to 7 days
      */
