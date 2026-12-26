@@ -330,6 +330,12 @@ $admin->setBucketTags($b, ['team' => 'media']);
 same(['team' => 'media'], $admin->getBucket($b)['tags']);
 $admin->setBucketTags($b, []);
 $admin->setObjectTags($b, 'in.pdf', ['a' => 'b']);
+$admin->createBucket('php-lock', versioning: true);
+foreach ([null, ['mode' => 'GOVERNANCE', 'period' => 30, 'years' => false], null] as $default) {
+    $admin->setBucketObjectLock('php-lock', $default);
+    same(['default' => $default], $admin->getBucket('php-lock')['object_lock']);
+}
+$admin->deleteBucket('php-lock');
 same(1, count($admin->listObjectVersions($b, 'in.pdf')['versions']));
 same(30, $admin->getCluster()['scrub']['days']);
 same(1, count($admin->request('GET', '/buckets')['buckets']));

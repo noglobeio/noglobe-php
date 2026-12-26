@@ -84,9 +84,9 @@ trait Calls
     /**
      * Turn object lock on, or change the default retention.
      */
-    public function setBucketObjectLock(string $bucket, array $default): void
+    public function setBucketObjectLock(string $bucket, ?array $default): void
     {
-        $this->call('PUT', $this->path('/buckets/{bucket}/object-lock', $bucket), [], ['default' => (object) $default]);
+        $this->call('PUT', $this->path('/buckets/{bucket}/object-lock', $bucket), [], ['default' => $default === null ? null : (object) $default]);
     }
 
     /**
