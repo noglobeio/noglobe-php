@@ -254,6 +254,28 @@ final class Client
         return $this->connection->link($this->publicOrigin, 'PUT', $path, $seconds, [], new \DateTimeImmutable());
     }
 
+    /**
+     * A signed HTML form for a browser to POST a file straight to a bucket,
+     * without the access key reaching the browser. Unlike createUploadLink it
+     * carries a POST policy that limits the key prefix, the size and the content
+     * type. It is computed without asking the server.
+     *
+     * @param int|\DateInterval $expiresIn how long it works, in seconds: 1 second to 7 days
+     * @return array{url: string, fields: array<string, string>} the form action and its hidden inputs
+     */
+    public function createUploadForm(
+        string $bucket,
+        string $keyPrefix = '',
+        ?int $maxBytes = null,
+        int|\DateInterval $expiresIn = 3600,
+        ?string $contentType = null,
+        ?\DateTimeInterface $now = null,
+    ): array {
+        $seconds = self::seconds($expiresIn, 1, 7 * self::DAY);
+        $fields = $this->connection->uploadPolicy($bucket, $keyPrefix, $maxBytes, $seconds, $contentType, $now ?? new \DateTimeImmutable());
+        return ['url' => $this->publicOrigin . self::bucketPath($bucket), 'fields' => $fields];
+    }
+
     /** @return \Generator<int, ObjectEntry> */
     private function entries(string $path, string $prefix): \Generator
     {
