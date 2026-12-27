@@ -74,6 +74,12 @@ $example = new Client('https://files.example.com', 'AKIAIOSFODNN7EXAMPLE', 'wJal
 $at = new DateTimeImmutable('2026-01-02T07:04:05+04:00');
 same(VECTOR, $example->createLink('statements', '2026/müştəri 1.pdf', 30 * DAY, downloadAs: 'Çıxarış.pdf', now: $at));
 same(VECTOR, $example->createLink('statements', '2026/müştəri 1.pdf', new DateInterval('P30D'), 'Çıxarış.pdf', $at));
+
+$form = $example->createUploadForm('uploads', keyPrefix: 'customer-42/', maxBytes: 1048576, expiresIn: DAY, contentType: 'image/png', now: $at);
+same('https://files.example.com/uploads', $form['url']);
+same('customer-42/' . '${filename}', $form['fields']['key']);
+same('ea030c09f68528e65da521417c7b703e6a972bb0e9c274eccc199316632cb806', $form['fields']['x-amz-signature']);
+same(false, str_contains(json_encode($form['fields']), 'EXAMPLEKEY'));
 $exampleAdmin = new Admin('https://files.example.com', 'AKIAIOSFODNN7EXAMPLE', 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY');
 foreach ([$example, $exampleAdmin] as $object) {
     ob_start();
@@ -216,6 +222,20 @@ same(true, abs($info->lastModified->getTimestamp() - time()) < 60);
 fails(fn () => $client->upload($b, $odd, 'again', overwrite: false), status: 412, code: 'PreconditionFailed');
 $client->upload($b, 'new', 'x', contentType: 'text/x-own', overwrite: false);
 same('text/x-own', $client->getInfo($b, 'new')->contentType);
+
+// ---- browser upload form (POST)
+$form = $client->createUploadForm($b, keyPrefix: 'forms/', maxBytes: 1 << 20, contentType: 'text/plain');
+$boundary = '----noglobephptest';
+$body = '';
+foreach ($form['fields'] as $fname => $fvalue) {
+    $body .= "--$boundary\r\nContent-Disposition: form-data; name=\"$fname\"\r\n\r\n$fvalue\r\n";
+}
+$body .= "--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\nContent-Type: text/plain\r\n\r\nphp browser upload\r\n--$boundary--\r\n";
+$post = curl_init($form['url']);
+curl_setopt_array($post, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Content-Type: multipart/form-data; boundary=$boundary"]]);
+curl_exec($post);
+same(204, curl_getinfo($post, CURLINFO_RESPONSE_CODE));
+same('php browser upload', $read('forms/note.txt'));
 $client->upload($b, 'empty', '');
 same([0, ''], [$client->getInfo($b, 'empty')->size, $read('empty')]);
 foreach (['pdf' => 'application/octet-stream', 'a.pdf/b' => 'application/octet-stream', 'b.PDF' => 'application/pdf'] as $name => $type) {
