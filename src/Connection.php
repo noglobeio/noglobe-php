@@ -90,6 +90,48 @@ final class Connection
     }
 
     /**
+     * The signed fields of a browser POST upload form.
+     *
+     * @return array<string, string>
+     */
+    public function uploadPolicy(
+        string $bucket,
+        string $keyPrefix,
+        ?int $maxBytes,
+        int $seconds,
+        ?string $contentType,
+        \DateTimeInterface $now,
+    ): array {
+        $date = gmdate('Ymd\THis\Z', $now->getTimestamp());
+        $expiration = gmdate('Y-m-d\TH:i:s\Z', $now->getTimestamp() + $seconds);
+        $conditions = [
+            ['bucket' => $bucket],
+            ['starts-with', '$key', $keyPrefix],
+        ];
+        if ($maxBytes !== null) {
+            $conditions[] = ['content-length-range', 0, $maxBytes];
+        }
+        if ($contentType !== null) {
+            $conditions[] = ['Content-Type' => $contentType];
+        }
+        $json = json_encode(['expiration' => $expiration, 'conditions' => $conditions], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+        $policy = base64_encode($json);
+        $signature = hash_hmac('sha256', $policy, ($this->signingKey)(substr($date, 0, 8)));
+        $fields = [
+            'key' => $keyPrefix . '${filename}',
+            'x-amz-algorithm' => 'AWS4-HMAC-SHA256',
+            'x-amz-credential' => "$this->accessKey/{$this->scope($date)}",
+            'x-amz-date' => $date,
+            'policy' => $policy,
+            'x-amz-signature' => $signature,
+        ];
+        if ($contentType !== null) {
+            $fields['Content-Type'] = $contentType;
+        }
+        return $fields;
+    }
+
+    /**
      * Sends a request, again if that is without harm, and returns the answer if
      * it is a success.
      *
