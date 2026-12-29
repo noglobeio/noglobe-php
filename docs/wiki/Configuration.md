@@ -39,6 +39,26 @@ $admin = new Admin(
 Wrong options are an `InvalidArgumentException` when the object is made. Whether the address and the
 key are right shows at the first request: making the object sends nothing.
 
+## Or the `s3` disk of Laravel
+
+An application that already uses `Storage::disk('s3')` can keep it. noglobe speaks the S3 API, so
+only the `.env` changes:
+
+```ini
+AWS_ACCESS_KEY_ID=NK...
+AWS_SECRET_ACCESS_KEY=...
+AWS_DEFAULT_REGION=us-east-1
+AWS_BUCKET=statements
+AWS_ENDPOINT=https://files.example.com
+AWS_USE_PATH_STYLE_ENDPOINT=true
+```
+
+`AWS_ENDPOINT` has to be the address that people use, because `temporaryUrl()` signs the host. What
+else to know is in the [documentation of the server](https://noglobe.io/docs/clients.html#php-and-laravel).
+
+This library adds what the disk cannot do: files that the server deletes after a time, links that work
+for up to 366 days, and the administration.
+
 The library reads no environment variables and no files for the key. Where it comes from is up to
 your application. Never put it into a web page or an app that others install.
 
